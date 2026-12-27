@@ -1,20 +1,25 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'backend.dart';
+import 'reminders.dart';
 import 'screens/auth_screens.dart';
 import 'screens/home_screen.dart';
 
 class CareApp extends StatefulWidget {
-  const CareApp({super.key, required this.backend});
+  const CareApp({super.key, required this.backend, this.reminders});
 
   final Backend backend;
+  final Reminders? reminders;
 
   @override
   State<CareApp> createState() => _CareAppState();
 }
 
 class _CareAppState extends State<CareApp> {
-  late final Stream<String?> _userId = widget.backend.userId;
+  late final Stream<String?> _userId = widget.backend.userId.map((id) {
+    if (id == null) widget.reminders?.clear();
+    return id;
+  });
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -33,7 +38,11 @@ class _CareAppState extends State<CareApp> {
         final userId = snapshot.data;
         if (userId == null) return LoginScreen(backend: widget.backend);
         // The key drops one user's data when another signs in.
-        return HomeScreen(key: ValueKey(userId), backend: widget.backend);
+        return HomeScreen(
+          key: ValueKey(userId),
+          backend: widget.backend,
+          reminders: widget.reminders,
+        );
       },
     ),
   );

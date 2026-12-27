@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../backend.dart';
 import '../medication.dart';
 import '../recipient.dart';
+import '../reminders.dart';
 import '../widgets.dart';
 import 'medication_screen.dart';
 import 'medications_screen.dart';
 import 'recipient_form_screen.dart';
+import 'reminders_screen.dart';
 
 typedef _Overview = ({
   Recipient recipient,
@@ -15,9 +19,10 @@ typedef _Overview = ({
 });
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.backend});
+  const HomeScreen({super.key, required this.backend, this.reminders});
 
   final Backend backend;
+  final Reminders? reminders;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -25,8 +30,29 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen>
     with LoadState<HomeScreen, List<_Overview>>, ActionState {
+  StreamSubscription<void>? _marked;
+
+  @override
+  void initState() {
+    super.initState();
+    _marked = widget.reminders?.marked.listen((_) => load());
+  }
+
+  @override
+  void dispose() {
+    _marked?.cancel();
+    super.dispose();
+  }
+
   @override
   Future<List<_Overview>> fetch() async {
+    // Presses saved without internet go first, so today's doses include them.
+    try {
+      await widget.reminders?.sendPending();
+    } catch (_) {
+      // Still no internet; loading below reports it.
+    }
+    unawaited(widget.reminders?.refresh());
     final recipients = await widget.backend.listRecipients();
     return Future.wait([
       for (final r in recipients)
@@ -71,6 +97,14 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
       for (final o in overviews) _card(o),
+      if (widget.reminders != null && overviews.isNotEmpty) ...[
+        OutlinedButton.icon(
+          onPressed: () => _open(RemindersScreen(reminders: widget.reminders!)),
+          icon: const Icon(Icons.notifications_outlined),
+          label: const Text('Przypomnienia o lekach'),
+        ),
+        const SizedBox(height: 12),
+      ],
       OutlinedButton(
         onPressed: () => _open(RecipientFormScreen(backend: widget.backend)),
         child: const Text('Dodaj osobę'),

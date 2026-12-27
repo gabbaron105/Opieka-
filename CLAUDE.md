@@ -58,6 +58,11 @@ Interfejs po polsku, kod i nazwy w bazie po angielsku.
   `VITE_GOOGLE_ENABLED`. Na telefonie otwiera przeglądarkę i wraca linkiem
   `pl.projektstarsi.familycare://login-callback`. Logowanie Apple jeszcze niezrobione, a będzie
   potrzebne przed wydaniem na iOS.
+- **Przypomnienia o lekach** ustawia sam telefon (`flutter_local_notifications`) z danych
+  `get_reminder_doses`: 30 dni, najwyżej 60 na iPhonie i 150 na Androidzie, na końcu prośba
+  o otwarcie aplikacji. Włącza się je osobno na każdym telefonie, nazwy leków są domyślnie ukryte.
+  Naciśnięcie przycisku zapisuje się najpierw na telefonie (`pending_mark|...`), potem idzie na
+  serwer. Zmiana dokonana na innym urządzeniu dociera do przypomnień po otwarciu aplikacji.
 - **Emulator Androida:** po każdym starcie `adb reverse tcp:54321 tcp:54321`, inaczej aplikacja
   nie widzi lokalnego Supabase.
 - **Mobile:** elementy Material z pakietu `material_ui`, nie `flutter/material.dart`. Ekrany

@@ -5,6 +5,7 @@ import 'package:family_care/backend.dart';
 import 'package:family_care/errors.dart';
 import 'package:family_care/medication.dart';
 import 'package:family_care/recipient.dart';
+import 'package:family_care/reminders.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
@@ -163,6 +164,38 @@ class FakeBackend implements Backend {
   }) async => calls.add('count $quantity $doseTaken');
 }
 
+class FakeReminders implements Reminders {
+  bool enabled = false;
+  bool names = false;
+  bool allowed = true;
+  bool exact = false;
+  final List<String> calls = [];
+  final _marked = StreamController<void>.broadcast();
+
+  @override
+  Future<ReminderSettings> settings() async =>
+      (enabled: enabled, showNames: names, allowed: allowed, exact: exact);
+  @override
+  Future<bool> setEnabled(bool on) async {
+    if (on && !allowed) return false;
+    enabled = on;
+    return true;
+  }
+
+  @override
+  Future<void> setShowNames(bool show) async => names = show;
+  @override
+  Future<void> requestExact() async => exact = true;
+  @override
+  Future<void> sendPending() async => calls.add('send');
+  @override
+  Future<void> refresh() async => calls.add('refresh');
+  @override
+  Future<void> clear() async => calls.add('clear');
+  @override
+  Stream<void> get marked => _marked.stream;
+}
+
 const _mum = Recipient(id: '1', fullName: 'Mama');
 const _med = Medication(
   id: 'm',
@@ -176,14 +209,18 @@ const _med = Medication(
   ),
 );
 
-Future<void> open(WidgetTester tester, Backend backend) async {
+Future<void> open(
+  WidgetTester tester,
+  Backend backend, {
+  Reminders? reminders,
+}) async {
   // A small phone with enlarged system text must not overflow.
   tester.view.physicalSize = const Size(360, 640);
   tester.view.devicePixelRatio = 1;
   tester.platformDispatcher.textScaleFactorTestValue = 1.5;
   addTearDown(tester.view.reset);
   addTearDown(tester.platformDispatcher.clearAllTestValues);
-  await tester.pumpWidget(CareApp(backend: backend));
+  await tester.pumpWidget(CareApp(backend: backend, reminders: reminders));
   await tester.pumpAndSettle();
 }
 
@@ -391,6 +428,47 @@ void main() {
     await tap(t, find.text('Nie, jest w opakowaniu'));
     await tap(t, filled('Zapisz'));
     expect(backend.calls, ['count 12.5 false']);
+  });
+
+  testWidgets('reminders can be turned on, names stay hidden', (t) async {
+    final reminders = FakeReminders();
+    await open(
+      t,
+      FakeBackend(user: 'a')..saved.add(_mum),
+      reminders: reminders,
+    );
+    await tap(t, find.text('Przypomnienia o lekach'));
+    expect(find.text('Pokazuj nazwy leków'), findsNothing);
+    await tap(t, find.text('Przypominaj na tym telefonie'));
+    expect(reminders.enabled, isTrue);
+    expect(reminders.names, isFalse);
+    await tap(t, find.text('Zezwól na dokładną godzinę'));
+    expect(find.text('Zezwól na dokładną godzinę'), findsNothing);
+  });
+
+  testWidgets('blocked notifications are explained', (t) async {
+    final reminders = FakeReminders()..allowed = false;
+    await open(
+      t,
+      FakeBackend(user: 'a')..saved.add(_mum),
+      reminders: reminders,
+    );
+    await tap(t, find.text('Przypomnienia o lekach'));
+    await tap(t, find.text('Przypominaj na tym telefonie'));
+    expect(find.textContaining('Telefon blokuje'), findsOneWidget);
+  });
+
+  testWidgets('home follows reminders and signing out clears them', (t) async {
+    final reminders = FakeReminders();
+    final backend = FakeBackend(user: 'a')..saved.add(_mum);
+    await open(t, backend, reminders: reminders);
+    expect(reminders.calls, ['send', 'refresh']);
+    backend.saved.add(const Recipient(id: '2', fullName: 'Tata'));
+    reminders._marked.add(null);
+    await t.pumpAndSettle();
+    expect(find.text('Tata'), findsOneWidget);
+    await tap(t, find.text('Wyloguj się'));
+    expect(reminders.calls.last, 'clear');
   });
 
   test('quantities', () {

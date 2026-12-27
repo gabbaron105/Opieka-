@@ -60,9 +60,17 @@ abstract class Backend {
 const _signInCallback = 'pl.projektstarsi.familycare://login-callback';
 
 class SupabaseBackend implements Backend {
-  SupabaseBackend(this._client);
+  SupabaseBackend(this._client, {this.onPlanChanged});
 
   final SupabaseClient _client;
+
+  /// Called after a medication changed, to set reminders again.
+  final void Function()? onPlanChanged;
+
+  Future<void> _changePlan(Future<Object?> change) async {
+    await change;
+    onPlanChanged?.call();
+  }
 
   @override
   Stream<String?> get userId => _client.auth.onAuthStateChange
@@ -207,17 +215,19 @@ class SupabaseBackend implements Backend {
     String recipientId,
     Medication medication,
     num? initialQuantity,
-  ) => _client.rpc<void>(
-    'create_medication',
-    params: {
-      'p_id': medication.id,
-      'p_care_recipient_id': recipientId,
-      'p_details': medication.toDetails(),
-      'p_entries': medication.isAsNeeded
-          ? null
-          : [for (final e in medication.entries) e.toJson()],
-      'p_initial_quantity': initialQuantity,
-    },
+  ) => _changePlan(
+    _client.rpc<void>(
+      'create_medication',
+      params: {
+        'p_id': medication.id,
+        'p_care_recipient_id': recipientId,
+        'p_details': medication.toDetails(),
+        'p_entries': medication.isAsNeeded
+            ? null
+            : [for (final e in medication.entries) e.toJson()],
+        'p_initial_quantity': initialQuantity,
+      },
+    ),
   );
 
   @override
@@ -225,25 +235,29 @@ class SupabaseBackend implements Backend {
     Medication medication,
     List<ScheduleEntry>? entries, {
     required bool fromTomorrow,
-  }) => _client.rpc<void>(
-    'update_medication',
-    params: {
-      'p_medication_id': medication.id,
-      'p_details': medication.toDetails(),
-      'p_entries': entries == null
-          ? null
-          : [for (final e in entries) e.toJson()],
-      'p_from_tomorrow': fromTomorrow,
-    },
+  }) => _changePlan(
+    _client.rpc<void>(
+      'update_medication',
+      params: {
+        'p_medication_id': medication.id,
+        'p_details': medication.toDetails(),
+        'p_entries': entries == null
+            ? null
+            : [for (final e in entries) e.toJson()],
+        'p_from_tomorrow': fromTomorrow,
+      },
+    ),
   );
 
   @override
-  Future<void> stopMedication(String id) => _client
-      .from('medications')
-      .update({'is_active': false})
-      .eq('id', id)
-      .select('id')
-      .single();
+  Future<void> stopMedication(String id) => _changePlan(
+    _client
+        .from('medications')
+        .update({'is_active': false})
+        .eq('id', id)
+        .select('id')
+        .single(),
+  );
 
   @override
   Future<void> recordPurchase(String id, num quantity, String operationId) =>
