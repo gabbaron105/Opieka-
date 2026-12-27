@@ -1,0 +1,15 @@
+{
+  "name": "projekt-starsi",
+  "private": true,
+  "scripts": {
+    "db:start": "supabase start --exclude logflare,vector,supavisor,imgproxy",
+    "db:stop": "supabase stop",
+    "db:reset": "supabase db reset",
+    "db:test": "supabase test db",
+    "test:guests": "node scripts/test-guest-race.mjs",
+    "test": "npm run db:test && npm run test:guests"
+  },
+  "devDependencies": {
+    "supabase": "^3.8.0"
+  }
+}
