@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const _messages = {
@@ -14,7 +16,23 @@ const _messages = {
       'Za dużo prób. Odczekaj chwilę i spróbuj ponownie.',
 };
 
+// Raised by our own database functions as the message, not the code.
+const _databaseMessages = {
+  'operation_id_conflict':
+      'Ta zmiana jest już zapisana z inną ilością. Wróć i sprawdź zapas.',
+  'dose_too_far_ahead': 'Na oznaczenie tej dawki jest jeszcze za wcześnie.',
+  'dose_not_planned': 'Tej dawki nie ma już w planie. Odśwież ekran.',
+};
+
 String errorMessage(Object error) {
+  if (error is ParallelWaitError) {
+    final first = (error.errors as (AsyncError?, AsyncError?));
+    return errorMessage((first.$1 ?? first.$2)!.error);
+  }
+  if (error is PostgrestException &&
+      _databaseMessages.containsKey(error.message)) {
+    return _databaseMessages[error.message]!;
+  }
   if (error is AuthException && _messages.containsKey(error.code)) {
     return _messages[error.code]!;
   }

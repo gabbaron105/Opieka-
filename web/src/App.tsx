@@ -2,6 +2,9 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router'
 import { supabase } from './lib/supabase'
 import { useSession } from './lib/useSession'
 import { Home } from './pages/Home'
+import { MedicationDetails } from './pages/MedicationDetails'
+import { MedicationForm } from './pages/MedicationForm'
+import { Medications } from './pages/Medications'
 import { Login } from './pages/Login'
 import { RecipientForm } from './pages/RecipientForm'
 import { ResetPassword } from './pages/ResetPassword'
@@ -35,6 +38,10 @@ export default function App() {
             <Route path="/" element={<Home />} />
             <Route path="/osoba/nowa" element={<RecipientForm key="new" />} />
             <Route path="/osoba/:id" element={<RecipientForm key="edit" />} />
+            <Route path="/osoba/:id/leki" element={<Medications />} />
+            <Route path="/osoba/:id/leki/nowy" element={<MedicationForm key="new" />} />
+            <Route path="/osoba/:id/leki/:medicationId" element={<MedicationDetails />} />
+            <Route path="/osoba/:id/leki/:medicationId/edytuj" element={<MedicationForm key="edit" />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         ) : (

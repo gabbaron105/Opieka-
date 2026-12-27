@@ -20,13 +20,14 @@ Interfejs po polsku, kod i nazwy w bazie po angielsku.
 - `npm run test:integration` w `/web`: prawdziwa rejestracja i logowanie na lokalnym Supabase
 - `flutter run -d web-server --web-hostname 127.0.0.1 --web-port 5180` w `/mobile`: podgląd
 - `flutter analyze` i `flutter test` w `/mobile`
+- Lokalne konto testowe: `supabase/seed.sql`, poza repozytorium (nie publikować)
 - Podgląd bazy: http://127.0.0.1:54323, testowa poczta: http://127.0.0.1:54324
 
 ## Jak pracujemy
 
 - Etapami z PDF. Po każdym: testy, instrukcja sprawdzenia, czekanie na sygnał użytkownika.
 - Schemat zmieniamy tylko nową migracją. Zastosowanych migracji nie edytujemy.
-- Android Studio instalujemy najpóźniej przed etapem 3. iOS budujemy w chmurze (brak Maca).
+- Zrobione etapy: 1, 2 i 3. iOS budujemy w chmurze (brak Maca).
 
 ## Decyzje
 
@@ -38,8 +39,11 @@ Interfejs po polsku, kod i nazwy w bazie po angielsku.
   i nigdy nie liczą sami. „Przyjęty” nie odejmuje dawki drugi raz.
 - **Dawka** to `schedule_id` + `local_date`. Zakupy i korekty mają `operation_id`: klient tworzy
   go raz na akcję i używa tego samego przy ponowieniu.
-- **Przeliczenie zapasu** (`count`): gdy pora dawki jest blisko, zapytać, czy została wzięta,
-  i ustawić `p_doses_cutoff_at`.
+- **Przeliczenie zapasu** (`count`): przez `record_stock_count`. Gdy `get_dose_to_confirm` zwraca
+  dawkę (±3 h), ekran pyta, czy została wzięta.
+- **Ekrany leków:** `create_medication` zapisuje lek, godziny i pierwszy zapas razem albo wcale,
+  `id` tworzy klient. `update_medication` dostaje godziny tylko, gdy się zmieniły.
+  `get_todays_doses` liczy „dziś” w strefie osoby.
 - **Harmonogram** jest wersjonowany (`valid_from`, `valid_to`), zmiany przez `set_medication_schedule`.
   Zmiana godziny w ciągu dnia może dać dwie dawki tego dnia: interfejs proponuje „od jutra”.
 - **Strefa czasowa:** czas w UTC, harmonogram w strefie osoby. Zmiana strefy lub dat leku
@@ -50,8 +54,12 @@ Interfejs po polsku, kod i nazwy w bazie po angielsku.
 - **Pliki:** prywatny bucket `family-files`, ścieżka `{care_recipient_id}/{uuid}.{ext}`,
   krótkie podpisane linki.
 - **Konto:** e-mail i hasło. Potwierdzenie konta i reset hasła kodem z e-maila, nie linkiem
-  (`supabase/templates`), więc działa tak samo na webie i telefonie. Google jest za flagą
-  `VITE_GOOGLE_ENABLED`; na telefonie i logowanie Apple jeszcze niezrobione.
+  (`supabase/templates`), więc działa tak samo na webie i telefonie. Google na webie jest za flagą
+  `VITE_GOOGLE_ENABLED`. Na telefonie otwiera przeglądarkę i wraca linkiem
+  `pl.projektstarsi.familycare://login-callback`. Logowanie Apple jeszcze niezrobione, a będzie
+  potrzebne przed wydaniem na iOS.
+- **Emulator Androida:** po każdym starcie `adb reverse tcp:54321 tcp:54321`, inaczej aplikacja
+  nie widzi lokalnego Supabase.
 - **Mobile:** elementy Material z pakietu `material_ui`, nie `flutter/material.dart`. Ekrany
   korzystają z interfejsu `Backend`, w testach podmienianego.
 - **Kwoty** w groszach (`amount_minor`).

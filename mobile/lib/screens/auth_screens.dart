@@ -3,9 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../backend.dart';
 import '../widgets.dart';
 
-void _open(BuildContext context, Widget screen) => Navigator.of(
-  context,
-).push(MaterialPageRoute<void>(builder: (_) => screen));
+void _open(BuildContext context, Widget screen) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
 
 /// The first route switches between login and home by itself.
 void _backToStart(BuildContext context) =>
@@ -64,6 +63,10 @@ class _LoginScreenState extends State<LoginScreen> with ActionState {
         FilledButton(
           onPressed: busy ? null : _submit,
           child: Text(busy ? 'Loguję…' : 'Zaloguj się'),
+        ),
+        const Text('lub', textAlign: TextAlign.center),
+        GoogleButton(
+          onPressed: busy ? null : () => run(widget.backend.signInWithGoogle),
         ),
         OutlinedButton(
           onPressed: () =>

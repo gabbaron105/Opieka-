@@ -54,3 +54,12 @@ export function AuthCard({ title, children }: { title: string; children: ReactNo
     </main>
   )
 }
+
+export function LoadError({ error, retry }: { error: string | null; retry: () => Promise<void> }) {
+  return error ? (
+    <>
+      <ErrorText>{error}</ErrorText>
+      <button className="secondary" onClick={() => void retry()}>Spróbuj ponownie</button>
+    </>
+  ) : null
+}

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../backend.dart';
+import '../date_input_formatter.dart';
 import '../recipient.dart';
 import '../widgets.dart';
 
@@ -122,7 +123,9 @@ class _RecipientFormScreenState extends State<RecipientFormScreen>
           controller: _birthDate,
           label: 'Data urodzenia',
           hint: 'dd.mm.rrrr',
-          keyboardType: TextInputType.datetime,
+          help: 'Wpisz same cyfry, kropki dodadzą się same.',
+          keyboardType: TextInputType.number,
+          inputFormatters: [PolishDateInputFormatter()],
           validator: (v) => v.isEmpty || parsePolishDate(v) != null
               ? null
               : 'Wpisz datę w formacie dd.mm.rrrr.',

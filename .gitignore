@@ -6,3 +6,5 @@ node_modules/
 .DS_Store
 supabase/.temp/
 supabase/.branches/
+# Local test account, never published
+supabase/seed.sql

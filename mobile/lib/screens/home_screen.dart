@@ -1,10 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../backend.dart';
-import '../errors.dart';
+import '../medication.dart';
 import '../recipient.dart';
 import '../widgets.dart';
+import 'medication_screen.dart';
+import 'medications_screen.dart';
 import 'recipient_form_screen.dart';
+
+typedef _Overview = ({
+  Recipient recipient,
+  List<Dose> doses,
+  List<Medication> medications,
+});
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.backend});
@@ -15,137 +23,64 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  List<Recipient>? _recipients;
-  String? _error;
-  late final AppLifecycleListener _lifecycle;
+class _HomeScreenState extends State<HomeScreen>
+    with LoadState<HomeScreen, List<_Overview>>, ActionState {
+  @override
+  Future<List<_Overview>> fetch() async {
+    final recipients = await widget.backend.listRecipients();
+    return Future.wait([
+      for (final r in recipients)
+        () async {
+          final (doses, medications) = await (
+            widget.backend.todaysDoses(r.id!),
+            widget.backend.listMedications(r.id!),
+          ).wait;
+          return (recipient: r, doses: doses, medications: medications);
+        }(),
+    ]);
+  }
+
+  Future<void> _open(Widget screen) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => screen));
+    await load();
+  }
+
+  void _mark(Dose dose, String? status) => run(() async {
+    await widget.backend.markDose(dose, status);
+    await load();
+  });
 
   @override
-  void initState() {
-    super.initState();
-    // Coming back to the app shows changes made on the web.
-    _lifecycle = AppLifecycleListener(onResume: _load);
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _lifecycle.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final list = await widget.backend.listRecipients();
-      if (!mounted) return;
-      setState(() {
-        _recipients = list;
-        _error = null;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = errorMessage(e));
-    }
-  }
-
-  Future<void> _edit(Recipient? recipient) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => RecipientFormScreen(
-          backend: widget.backend,
-          recipient: recipient,
-        ),
+  Widget build(BuildContext context) => buildPage(
+    title: 'Dzisiaj',
+    actions: [
+      TextButton(
+        onPressed: () => run(widget.backend.signOut),
+        child: const Text('Wyloguj się'),
       ),
-    );
-    await _load();
-  }
-
-  Future<void> _signOut() async {
-    try {
-      await widget.backend.signOut();
-    } catch (e) {
-      if (mounted) setState(() => _error = errorMessage(e));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final recipients = _recipients;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Opieka'),
-        actions: [
-          TextButton(onPressed: _signOut, child: const Text('Wyloguj się')),
-        ],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Text(
-                    'Kim się opiekujesz?',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 16),
-                  if (_error != null) ...[
-                    ErrorText(_error!),
-                    const SizedBox(height: 12),
-                    OutlinedButton(
-                      onPressed: _load,
-                      child: const Text('Spróbuj ponownie'),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  if (recipients == null && _error == null)
-                    const Text('Wczytuję…'),
-                  if (recipients != null && recipients.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 16),
-                      child: Text(
-                        'Dodaj mamę, tatę lub inną bliską osobę. '
-                        'Wystarczy imię, resztę uzupełnisz później.',
-                      ),
-                    ),
-                  for (final r in recipients ?? const <Recipient>[])
-                    _RecipientCard(recipient: r, onEdit: () => _edit(r)),
-                  if (recipients != null)
-                    FilledButton(
-                      onPressed: () => _edit(null),
-                      child: const Text('Dodaj osobę'),
-                    ),
-                ],
-              ),
-            ),
+    ],
+    content: (overviews) => [
+      if (error != null) ErrorText(error!),
+      if (overviews.isEmpty)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 16),
+          child: Text(
+            'Dodaj mamę, tatę lub inną bliską osobę. '
+            'Wystarczy imię, resztę uzupełnisz później.',
           ),
         ),
+      for (final o in overviews) _card(o),
+      OutlinedButton(
+        onPressed: () => _open(RecipientFormScreen(backend: widget.backend)),
+        child: const Text('Dodaj osobę'),
       ),
-    );
-  }
-}
+    ],
+  );
 
-class _RecipientCard extends StatelessWidget {
-  const _RecipientCard({required this.recipient, required this.onEdit});
-
-  final Recipient recipient;
-  final VoidCallback onEdit;
-
-  @override
-  Widget build(BuildContext context) {
-    final r = recipient;
-    final contact = [
-      r.emergencyContactName,
-      r.emergencyContactPhone,
-    ].nonNulls.join(' ');
-    final details = {
-      'Data urodzenia': r.birthDate == null ? null : formatDate(r.birthDate!),
-      'Alergie': r.allergies,
-      'Notatki': r.notes,
-      'Kontakt alarmowy': contact.isEmpty ? null : contact,
-    };
+  Widget _card(_Overview o) {
+    final titles = Theme.of(context).textTheme;
+    final ending = o.medications.where((m) => m.stock.isEnding);
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
       child: Padding(
@@ -153,18 +88,102 @@ class _RecipientCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(r.fullName, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            for (final MapEntry(:key, :value) in details.entries)
-              if (value != null) ...[
-                Text(key, style: Theme.of(context).textTheme.labelLarge),
-                Text(value),
-                const SizedBox(height: 10),
-              ],
-            OutlinedButton(onPressed: onEdit, child: const Text('Edytuj')),
+            Text(o.recipient.fullName, style: titles.titleLarge),
+            if (ending.isNotEmpty)
+              WarningBox(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Kończy się',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    for (final m in ending)
+                      InkWell(
+                        onTap: () => _open(
+                          MedicationScreen(
+                            backend: widget.backend,
+                            recipientId: o.recipient.id!,
+                            medicationId: m.id,
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Text('${m.name}: ${m.stock.message}'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 12),
+            Text('Leki na dziś', style: titles.titleMedium),
+            if (o.doses.isEmpty)
+              const Text('Dziś nie ma już zaplanowanych leków.'),
+            for (final d in o.doses) _dose(d),
+            if (o.recipient.allergies != null) ...[
+              const SizedBox(height: 12),
+              Text('Alergie: ${o.recipient.allergies}'),
+            ],
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () => _open(
+                MedicationsScreen(
+                  backend: widget.backend,
+                  recipient: o.recipient,
+                ),
+              ),
+              child: const Text('Leki'),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: () => _open(
+                RecipientFormScreen(
+                  backend: widget.backend,
+                  recipient: o.recipient,
+                ),
+              ),
+              child: const Text('Profil'),
+            ),
           ],
         ),
       ),
     );
   }
+
+  Widget _dose(Dose d) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Divider(),
+      Text(
+        '${d.localTime}  ${d.medicationName}, '
+        '${formatQuantity(d.quantity)} ${d.unit}',
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+      Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: d.status == null
+            ? [
+                TextButton.icon(
+                  onPressed: busy || !d.canMarkTaken
+                      ? null
+                      : () => _mark(d, 'taken'),
+                  icon: const Icon(Icons.check),
+                  label: const Text('Wzięty'),
+                ),
+                TextButton(
+                  onPressed: busy ? null : () => _mark(d, 'skipped'),
+                  child: const Text('Pominięty'),
+                ),
+              ]
+            : [
+                Text(d.status == 'taken' ? '✓ Wzięty' : 'Pominięty'),
+                TextButton(
+                  onPressed: busy ? null : () => _mark(d, null),
+                  child: const Text('Cofnij'),
+                ),
+              ],
+      ),
+    ],
+  );
 }

@@ -44,9 +44,13 @@ export function Login() {
         <button disabled={busy}>{busy ? 'Loguję…' : 'Zaloguj się'}</button>
       </form>
       {googleEnabled && (
-        <button className="secondary" disabled={busy} onClick={signInWithGoogle}>
-          Zaloguj się przez Google
-        </button>
+        <>
+          <p className="or">lub</p>
+          <button className="google" disabled={busy} onClick={signInWithGoogle}>
+            <img src="/google.svg" alt="" width="22" height="22" />
+            Zaloguj się przez Google
+          </button>
+        </>
       )}
       <p><Link to="/haslo">Nie pamiętam hasła</Link></p>
       <p>Nie masz konta? <Link to="/rejestracja">Załóż konto</Link></p>

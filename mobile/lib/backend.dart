@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'medication.dart';
 import 'recipient.dart';
 
 /// Everything the screens need from the server. Tests use a fake one.
@@ -9,6 +11,9 @@ abstract class Backend {
 
   /// Returns false when the email address still has to be confirmed.
   Future<bool> signIn(String email, String password);
+
+  /// Opens the browser; [userId] changes after coming back to the app.
+  Future<void> signInWithGoogle();
   Future<void> signUp(String name, String email, String password);
   Future<void> confirmEmail(String email, String code);
   Future<void> resendConfirmation(String email);
@@ -20,7 +25,39 @@ abstract class Backend {
   Future<List<Recipient>> listRecipients();
   Future<void> saveRecipient(Recipient recipient);
   Future<void> deleteRecipient(String id);
+
+  Future<List<Dose>> todaysDoses(String recipientId);
+  Future<void> markDose(Dose dose, String? status);
+  Future<List<Medication>> listMedications(String recipientId);
+  Future<void> createMedication(
+    String recipientId,
+    Medication medication,
+    num? initialQuantity,
+  );
+
+  /// [entries] is null when the schedule did not change.
+  Future<void> updateMedication(
+    Medication medication,
+    List<ScheduleEntry>? entries, {
+    required bool fromTomorrow,
+  });
+  Future<void> stopMedication(String id);
+
+  // Repeating a call with the same operation id saves it only once.
+  Future<void> recordPurchase(String id, num quantity, String operationId);
+  Future<void> recordAsNeeded(String id, num quantity, String operationId);
+  Future<DoseToConfirm?> doseToConfirm(String id);
+  Future<void> recordCount(
+    String id,
+    num quantity,
+    String operationId, {
+    DoseToConfirm? dose,
+    bool? doseTaken,
+  });
 }
+
+/// Also set in AndroidManifest.xml, Info.plist and supabase/config.jsonc.
+const _signInCallback = 'pl.projektstarsi.familycare://login-callback';
 
 class SupabaseBackend implements Backend {
   SupabaseBackend(this._client);
@@ -47,12 +84,15 @@ class SupabaseBackend implements Backend {
   }
 
   @override
-  Future<void> signUp(String name, String email, String password) =>
-      _client.auth.signUp(
-        email: email,
-        password: password,
-        data: {'display_name': name},
-      );
+  Future<void> signInWithGoogle() => _client.auth.signInWithOAuth(
+    OAuthProvider.google,
+    redirectTo: kIsWeb ? Uri.base.origin : _signInCallback,
+  );
+
+  @override
+  Future<void> signUp(String name, String email, String password) => _client
+      .auth
+      .signUp(email: email, password: password, data: {'display_name': name});
 
   @override
   Future<void> confirmEmail(String email, String code) =>
@@ -118,4 +158,145 @@ class SupabaseBackend implements Backend {
       .eq('id', id)
       .select('id')
       .single();
+
+  @override
+  Future<List<Dose>> todaysDoses(String recipientId) async {
+    final rows = await _client.rpc<List<dynamic>>(
+      'get_todays_doses',
+      params: {'p_care_recipient_id': recipientId},
+    );
+    return rows.cast<Map<String, dynamic>>().map(Dose.fromRow).toList();
+  }
+
+  @override
+  Future<void> markDose(Dose dose, String? status) => _client.rpc<void>(
+    'mark_scheduled_dose',
+    params: {
+      'p_schedule_id': dose.scheduleId,
+      'p_local_date': dose.localDate,
+      'p_status': status,
+    },
+  );
+
+  @override
+  Future<List<Medication>> listMedications(String recipientId) async {
+    final (rows, stockRows) = await (
+      _client
+          .from('medications')
+          .select(
+            'id, name, strength, unit, instructions, end_date, warning_days, '
+            'is_as_needed, is_active, medication_schedules('
+            'time_of_day, days_of_week, dose_quantity, valid_to)',
+          )
+          .eq('care_recipient_id', recipientId)
+          .order('name', ascending: true),
+      _client.rpc<List<dynamic>>(
+        'get_medication_stock',
+        params: {'p_care_recipient_id': recipientId},
+      ),
+    ).wait;
+    final stock = {
+      for (final s in stockRows.cast<Map<String, dynamic>>())
+        s['medication_id'] as String: Stock.fromRow(s),
+    };
+    return [for (final r in rows) Medication.fromRow(r, stock[r['id']])];
+  }
+
+  @override
+  Future<void> createMedication(
+    String recipientId,
+    Medication medication,
+    num? initialQuantity,
+  ) => _client.rpc<void>(
+    'create_medication',
+    params: {
+      'p_id': medication.id,
+      'p_care_recipient_id': recipientId,
+      'p_details': medication.toDetails(),
+      'p_entries': medication.isAsNeeded
+          ? null
+          : [for (final e in medication.entries) e.toJson()],
+      'p_initial_quantity': initialQuantity,
+    },
+  );
+
+  @override
+  Future<void> updateMedication(
+    Medication medication,
+    List<ScheduleEntry>? entries, {
+    required bool fromTomorrow,
+  }) => _client.rpc<void>(
+    'update_medication',
+    params: {
+      'p_medication_id': medication.id,
+      'p_details': medication.toDetails(),
+      'p_entries': entries == null
+          ? null
+          : [for (final e in entries) e.toJson()],
+      'p_from_tomorrow': fromTomorrow,
+    },
+  );
+
+  @override
+  Future<void> stopMedication(String id) => _client
+      .from('medications')
+      .update({'is_active': false})
+      .eq('id', id)
+      .select('id')
+      .single();
+
+  @override
+  Future<void> recordPurchase(String id, num quantity, String operationId) =>
+      _client.rpc<void>(
+        'record_stock_event',
+        params: {
+          'p_medication_id': id,
+          'p_kind': 'purchase',
+          'p_quantity': quantity,
+          'p_operation_id': operationId,
+        },
+      );
+
+  @override
+  Future<void> recordAsNeeded(String id, num quantity, String operationId) =>
+      _client.rpc<void>(
+        'record_as_needed_intake',
+        params: {
+          'p_medication_id': id,
+          'p_quantity': quantity,
+          'p_operation_id': operationId,
+        },
+      );
+
+  @override
+  Future<DoseToConfirm?> doseToConfirm(String id) async {
+    final rows = await _client.rpc<List<dynamic>>(
+      'get_dose_to_confirm',
+      params: {'p_medication_id': id},
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.first as Map<String, dynamic>;
+    return DoseToConfirm(
+      plannedAt: row['planned_at'] as String,
+      localTime: row['local_time'] as String,
+    );
+  }
+
+  @override
+  Future<void> recordCount(
+    String id,
+    num quantity,
+    String operationId, {
+    DoseToConfirm? dose,
+    bool? doseTaken,
+  }) => _client.rpc<void>(
+    'record_stock_count',
+    params: {
+      'p_medication_id': id,
+      'p_quantity': quantity,
+      'p_operation_id': operationId,
+      'p_dose_at': dose?.plannedAt,
+      'p_dose_taken': dose == null ? null : doseTaken,
+    },
+  );
 }

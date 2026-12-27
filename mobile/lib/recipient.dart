@@ -43,9 +43,17 @@ class Recipient {
 
 /// Converts "1.05.1948" to "1948-05-01". Returns null for an impossible date.
 String? parsePolishDate(String text, {DateTime? today}) {
-  final match = RegExp(
-    r'^(\d{1,2})[.\-/ ](\d{1,2})[.\-/ ](\d{4})$',
-  ).firstMatch(text.trim());
+  final iso = parseFutureDate(text);
+  if (iso == null) return null;
+  final date = DateTime.parse(iso);
+  if (date.year < 1900 || date.isAfter(today ?? DateTime.now())) return null;
+  return iso;
+}
+
+/// Like [parsePolishDate], but later dates are allowed.
+String? parseFutureDate(String text) {
+  final match = RegExp(r'^(\d{1,2})[.\-/ ](\d{1,2})[.\-/ ](\d{4})$')
+      .firstMatch(text.trim());
   if (match == null) return null;
   final day = int.parse(match[1]!);
   final month = int.parse(match[2]!);
@@ -53,7 +61,7 @@ String? parsePolishDate(String text, {DateTime? today}) {
   final date = DateTime(year, month, day);
   // DateTime silently turns 31.02 into 3.03.
   if (date.day != day || date.month != month) return null;
-  if (year < 1900 || date.isAfter(today ?? DateTime.now())) return null;
+  if (year < 1900) return null;
   String pad(int n) => n.toString().padLeft(2, '0');
   return '$year-${pad(month)}-${pad(day)}';
 }
